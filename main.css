@@ -1,3 +1,4 @@
+/* Estilos básicos inspirados en Bootstrap */
 *,
 *::before,
 *::after {
@@ -28,23 +29,6 @@ header {
   justify-content: space-between;
   gap: 1rem;
   margin-bottom: 1.5rem;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-#btn-instalar {
-  color: #fff;
-  background: #6f42c1;
-  border-color: #6f42c1;
-}
-
-#btn-instalar:hover:not(:disabled) {
-  background: #59359a;
-  border-color: #59359a;
 }
 
 h1,

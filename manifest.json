@@ -21,8 +21,5 @@
   "lang": "es-419",
   "name": "pwa_outbox_practica",
   "short_name": "PWA box",
-  "id": "./",
-  "scope": "./",
-  "start_url": "./",
-  "description": "Registro offline de incidencias de campo"
+  "start_url": "./index.html"
 }
