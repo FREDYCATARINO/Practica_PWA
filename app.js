@@ -1,9 +1,3 @@
-// Ejemplo de guardado y lectura encadenada con .then() y .catch()}
-const nuevaOrden = {
-  cliente: "Empresa Logística SA",
-  monto: 14500,
-  fecha: Date.now(),
-};
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener(
@@ -27,66 +21,100 @@ if ("serviceWorker" in navigator) {
   );
 }
 
+
 function procesarEnvioReporte(datosFormulario) {
-  const endpoint =
-    "https://jsonplaceholder.typicode.com/posts";
 
-  return fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(datosFormulario),
-  })
-    .then((respuesta) => {
-      if (!respuesta.ok)
-        throw new Error("Error HTTP del servidor");
-      return respuesta.json();
-    })
-    .then(() => {
-      // Envío exitoso en vivo: registrar en bitácora local como sincronizado
-      console.log(
-        "[Outbox] Envío en vivo exitoso. Guardando registro como sincronizado...",
-      );
-      return guardarRegistro({
-        ...datosFormulario,
-        estado: "sincronizado",
-        fechaCreacion: Date.now(),
-      });
-    })
-    .catch(() => {
-      console.warn(
-        "[Outbox] Sin conexión. Encolando en IndexedDB...",
-      );
+  const registro = {
+    ...datosFormulario,
+    estado: "pendiente",
+    fechaCreacion: Date.now()
+  };
 
-      return guardarRegistro({
-        ...datosFormulario,
-        estado: "pendiente",
-        fechaCreacion: Date.now(),
-      }).then(() => {
-        // Detección de soporte para Background Sync API
-        if (
-          "serviceWorker" in navigator &&
-          "SyncManager" in window
-        ) {
-          return navigator.serviceWorker.ready.then(
-            (registro) => {
-              console.log(
-                "[Outbox] Registrando etiqueta sync-reportes en el SW...",
-              );
-              return registro.sync.register(
-                "sync-reportes",
-              );
-            },
-          );
+  // Primero guardar en IndexedDB
+  return guardarRegistro(registro)
+    .then((id) => {
+
+      console.log("[Outbox] Guardado como pendiente:", id);
+
+      // Actualizar interfaz inmediatamente
+      return renderizarColaOutbox().then(() => id);
+
+    })
+    .then((id) => {
+
+      // Si no hay Internet, conservar pendiente
+      if (!navigator.onLine) {
+        return registrarSincronizacion();
+      }
+
+      // Intentar envío con timeout
+      const controller = new AbortController();
+
+      const timeout = setTimeout(() => {
+        controller.abort();
+      }, 5000);
+
+      return fetch(
+        "https://jsonplaceholder.typicode.com/posts",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(datosFormulario),
+          signal: controller.signal
         }
+      )
+      .then((respuesta) => {
+        if (!respuesta.ok) {
+          throw new Error("Error HTTP " + respuesta.status);
+        }
+
+        return actualizarEstadoRegistro(
+          id,
+          "sincronizado"
+        );
+      })
+      .catch((error) => {
+
+        console.warn(
+          "[Outbox] Se conserva como pendiente:",
+          error
+        );
+
+        return registrarSincronizacion();
+
+      })
+      .finally(() => {
+        clearTimeout(timeout);
       });
+
     })
-    .then(() => {
-      console.log(
-        "[Outbox] Registro guardado en IndexedDB y listo para sincronizar.",
-      );
-      return renderizarColaOutbox();
-    });
+    .then(() => renderizarColaOutbox());
 }
+
+// Registrar Background Sync
+function registrarSincronizacion() {
+
+  if (
+    "serviceWorker" in navigator &&
+    "SyncManager" in window
+  ) {
+    return navigator.serviceWorker.ready
+      .then((registro) => {
+        return registro.sync.register("sync-reportes");
+      })
+      .catch((error) => {
+        console.warn(
+          "[Outbox] No se pudo programar sincronización:",
+          error
+        );
+      });
+  }
+
+  return Promise.resolve();
+}
+
 function sincronizarPendientesFallback() {
   console.log(
     "[Outbox] Conexión detectada. Buscando registros pendientes...",
@@ -202,7 +230,6 @@ function actualizarIndicadorRed(isOffline = true) {
 window.addEventListener("online", () => {
   actualizarIndicadorRed(false);
 
-  // Degradación elegante: Solo sincronizar desde UI si el navegador NO soporta Background Sync (ej. Safari/iOS)
   if (!("SyncManager" in window)) {
     console.log(
       "[Outbox] Navegador sin SyncManager. Ejecutando fallback por evento online...",
